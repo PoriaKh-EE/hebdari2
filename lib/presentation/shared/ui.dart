@@ -63,18 +63,6 @@ class _SummaryCard extends ConsumerWidget {
     final netColor = net < 0 ? colors.debt : colors.credit;
 
     Widget legend(String label, double value, Color color) => Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Row(children: [
-            CircleAvatar(radius: 5, backgroundColor: color),
-            const SizedBox(width: 8),
-            Text(label, style: text.bodyMedium),
-            const Spacer(),
-            Text(units.amount(currency, value),
-                style: text.titleMedium?.copyWith(color: color)),
-          ]),
-        );
-
-    Widget legend(String label, double value, Color color) => Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Row(children: [
             CircleAvatar(radius: 5, backgroundColor: color),

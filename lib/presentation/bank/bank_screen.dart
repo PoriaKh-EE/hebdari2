@@ -13,6 +13,8 @@ import '../shared/adaptive_shell.dart';
 import '../shared/amount_field.dart';
 import '../shared/glass.dart';
 import '../shared/ui.dart';
+import '../account/account_screen.dart';
+import '../account/settle_sheet.dart'; // for settlementProvider
 
 final bankRepositoryProvider =
     Provider((ref) => BankRepository(ref.watch(databaseProvider)));
@@ -79,9 +81,7 @@ class BankScreen extends ConsumerWidget {
           ]),
         ));
     if (ok && name.trim().isNotEmpty) {
-      await ref
-          .read(bankRepositoryProvider)
-          .addAccount(profileId, name, kind);
+      await ref.read(bankRepositoryProvider).addAccount(profileId, name, kind);
     }
   }
 
@@ -148,8 +148,7 @@ class _BankDetailState extends ConsumerState<BankDetail> {
           if (extra != null) ...[extra, const SizedBox(height: 12)],
           AmountField(
               unit: units.name(currency),
-              initial:
-                  initial == null ? null : units.shown(currency, initial),
+              initial: initial == null ? null : units.shown(currency, initial),
               onChanged: (v) => amount = v),
           const SizedBox(height: 12),
           TextFormField(
@@ -201,8 +200,8 @@ class _BankDetailState extends ConsumerState<BankDetail> {
         if (a.id != widget.account.id && a.kind == widget.account.kind) a
     ];
     if (targets.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('حساب دیگری از همین نوع وجود ندارد')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('حساب دیگری از همین نوع وجود ندارد')));
       return;
     }
     var target = targets.first;
@@ -217,21 +216,102 @@ class _BankDetailState extends ConsumerState<BankDetail> {
           onChanged: (v) => target = v!,
         ));
     if (r != null && r.$1 > 0) {
-      await repo.transfer(
-          widget.account, target, todayJalali(), r.$1, r.$2);
+      await repo.transfer(widget.account, target, todayJalali(), r.$1, r.$2);
     }
   }
 
   Future<void> _rename() async {
     var value = name;
-    final ok = await _ask(
-        context,
-        'ویرایش نام حساب',
-        TextFormField(
-            initialValue: name, onChanged: (v) => value = v));
+    final ok = await _ask(context, 'ویرایش نام حساب',
+        TextFormField(initialValue: name, onChanged: (v) => value = v));
     if (!ok || value.trim().isEmpty) return;
     await repo.rename(widget.account.id, value);
     if (mounted) setState(() => name = value.trim());
+  }
+
+  Future<void> _showLinkedSettlement(String moveSyncId) async {
+    final result =
+        await ref.read(settlementProvider).entryForMove(moveSyncId);
+
+    if (!mounted) return;
+
+    if (result == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تراکنش تسویه پیدا نشد')),
+      );
+      return;
+    }
+
+    final (entry, person) = result;
+    final units = ref.read(unitsProvider);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('تراکنش تسویه مرتبط',
+                style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            ListTile(
+              dense: true,
+              title: const Text('شخص'),
+              subtitle: Text(person.name,
+                  style: Theme.of(ctx).textTheme.bodyLarge),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text('مبلغ'),
+              subtitle: Text(
+                '${units.format(entry.currency, entry.amount)} (${entry.type.dbValue})',
+                style: Theme.of(ctx).textTheme.bodyLarge,
+              ),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text('تاریخ تراکنش'),
+              subtitle: Text(faDigits(entry.date)),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text('شرح'),
+              subtitle:
+                  Text(entry.description.isEmpty ? '—' : entry.description),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text('تاریخ تسویه'),
+              subtitle: Text(faDigits(entry.settledDate ?? '—')),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text('توضیحات تسویه'),
+              subtitle:
+                  Text(entry.settleNote.isEmpty ? '—' : entry.settleNote),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              icon: const Icon(Icons.person_outline),
+              label: const Text('رفتن به حساب شخص'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AccountScreen(person.id),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -276,8 +356,11 @@ class _BankDetailState extends ConsumerState<BankDetail> {
           subtitle: Text(
               '${faDigits(m.date)}  ${m.description}\nمانده: ${units.format(currency, after)}'),
           trailing: locked
-              ? const Tooltip(
-                  message: 'ثبت‌شده از تسویه', child: Icon(Icons.link))
+              ? IconButton(
+                  icon: const Icon(Icons.link),
+                  tooltip: 'مشاهده تراکنش تسویه',
+                  onPressed: () => _showLinkedSettlement(m.syncId),
+                )
               : PopupMenuButton<bool>(
                   onSelected: (edit) async {
                     if (edit) {
@@ -328,8 +411,7 @@ class _BankDetailState extends ConsumerState<BankDetail> {
                 action(Icons.add, 'واریز', () => _move(1)),
                 action(Icons.remove, 'برداشت', () => _move(-1)),
                 action(Icons.swap_horiz, 'انتقال', _transfer),
-                action(Icons.tune, 'تنظیم موجودی',
-                    () => _setBalance(balance)),
+                action(Icons.tune, 'تنظیم موجودی', () => _setBalance(balance)),
               ]),
             ]),
           ),

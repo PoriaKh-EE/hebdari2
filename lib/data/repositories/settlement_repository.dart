@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
-import '../../domain/models.dart';
+import '../../domain/models.dart' as domain;
 import '../db/app_database.dart';
 
 class SettlementRepository {
@@ -8,11 +8,11 @@ class SettlementRepository {
   final AppDatabase db;
 
   /// Marks entries settled and, if an account is given, records the money.
-  Future<void> settle(List<LedgerEntry> entries,
+  Future<void> settle(List<domain.LedgerEntry> entries,
           {required String date,
           required String note,
           int? accountId,
-          required bool Function(LedgerEntry) deposit}) =>
+          required bool Function(domain.LedgerEntry) deposit}) =>
       db.transaction(() async {
         for (final e in entries) {
           String? moveId;
@@ -36,7 +36,7 @@ class SettlementRepository {
       });
 
   /// Undoes a settlement, including its bank record.
-  Future<void> reopen(LedgerEntry e) => db.transaction(() async {
+  Future<void> reopen(domain.LedgerEntry e) => db.transaction(() async {
         final move = e.settleMove;
         if (move != null) {
           final now = Value(DateTime.now().toUtc());
@@ -60,5 +60,46 @@ class SettlementRepository {
           ..where(m.syncId.equals(moveId) & m.deletedAt.isNull()))
         .getSingleOrNull();
     return row == null ? null : (row.readTable(m), row.readTable(a));
+  }
+
+  /// Returns the ledger entry + person that created this bank move (if any).
+  Future<(domain.LedgerEntry, domain.Person)?> entryForMove(String moveId) async {
+    final t = db.ledgerTransactions;
+    final p = db.persons;
+    final row = await (db.select(t).join([
+      innerJoin(p, p.id.equalsExp(t.personId)),
+    ])
+          ..where(t.settleMove.equals(moveId) & t.deletedAt.isNull()))
+        .getSingleOrNull();
+
+    if (row == null) return null;
+
+    final r = row.readTable(t);
+    final person = row.readTable(p);
+
+    return (
+      domain.LedgerEntry(
+        id: r.id,
+        personId: r.personId,
+        date: r.date,
+        type: r.type,
+        amount: r.amount,
+        currency: r.currency,
+        description: r.description,
+        done: r.done,
+        settledDate: r.settledDate,
+        rentId: r.rentId,
+        settleNote: r.settleNote,
+        settleMove: r.settleMove,
+      ),
+      domain.Person(
+        id: person.id,
+        profileId: person.profileId,
+        name: person.name,
+        phone: person.phone,
+        address: person.address,
+        notes: person.notes,
+      ),
+    );
   }
 }

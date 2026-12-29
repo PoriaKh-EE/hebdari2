@@ -87,8 +87,8 @@ class DataTile extends ConsumerWidget {
             icon: const Icon(Icons.folder_open),
             tooltip: 'انتخاب پوشه',
             onPressed: () async {
-              final selected = await FilePicker.platform.getDirectoryPath(
-                dialogTitle: 'پوشه ذخیره پشتیبان',
+              final selected = await getDirectoryPath(
+                confirmButtonText: 'انتخاب',
               );
               if (selected != null) {
                 await ref.read(backupDirProvider.notifier).set(selected);
@@ -112,7 +112,8 @@ class DataTile extends ConsumerWidget {
             title: const Text('تهیه پشتیبان'),
             subtitle: const Text('نگه‌داشتن = انتخاب مسیر دستی'),
             onTap: () => _run(context, ref, null),
-            onLongPress: () => _run(context, ref, null, forceDialog: true)),
+            onLongPress: () =>
+                _run(context, ref, null, forceDialog: true)),
         ListTile(
             leading: const Icon(Icons.merge),
             title: const Text('بازیابی: ترکیب'),

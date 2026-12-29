@@ -129,20 +129,47 @@ class EntryCard extends ConsumerWidget {
       required this.title,
       required this.entry,
       this.onTap,
-      this.menu});
+      this.menu,
+      this.due = false,
+      this.overdue = false});
   final VoidCallback? onTap;
   final Widget? menu;
   final String title;
   final LedgerEntry entry;
+  final bool due;
+  final bool overdue;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final units = ref.watch(unitsProvider);
     final colors = Theme.of(context).extension<LedgerColors>()!;
+    final scheme = Theme.of(context).colorScheme;
     final debt = entry.type == TxType.debt;
     final color = debt ? colors.debt : colors.credit;
+    final highlight = overdue
+        ? scheme.errorContainer
+        : due
+            ? scheme.tertiaryContainer
+            : null;
+    final borderColor = overdue
+        ? scheme.error
+        : due
+            ? scheme.tertiary
+            : null;
+    final badge = overdue
+        ? 'معوق'
+        : due
+            ? 'سررسید'
+            : null;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
+      color: highlight,
+      shape: borderColor == null
+          ? null
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: borderColor, width: 1.2),
+            ),
       child: ListTile(
         onTap: onTap,
         contentPadding:
@@ -151,7 +178,29 @@ class EntryCard extends ConsumerWidget {
           backgroundColor: color.withValues(alpha: 0.12),
           child: Icon(debt ? Icons.north_east : Icons.south_west, color: color),
         ),
-        title: Text(title),
+        title: Row(
+          children: [
+            Expanded(child: Text(title)),
+            if (badge != null)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: (overdue ? scheme.error : scheme.tertiary)
+                      .withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: overdue ? scheme.error : scheme.tertiary,
+                  ),
+                ),
+              ),
+          ],
+        ),
         subtitle: Text([
           faDigits(entry.date),
           if (entry.description.isNotEmpty) entry.description,

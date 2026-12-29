@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -54,21 +55,38 @@ class DataTile extends ConsumerWidget {
             forceDialog ? null : ref.read(backupDirProvider);
 
         if (preferredDir != null && preferredDir.isNotEmpty) {
+          final dir = Directory(preferredDir);
+          if (!await dir.exists()) {
+            await dir.create(recursive: true);
+          }
           final path = p.join(preferredDir, fileName);
-          await File(path).writeAsBytes(bytes);
-          say('پشتیبان ذخیره شد:\n$path');
+          final out = File(path);
+          await out.writeAsBytes(bytes, flush: true);
+
+          if (await out.exists()) {
+            say('پشتیبان ذخیره شد:\n$path');
+          } else {
+            say('فایل نوشته نشد: $path');
+          }
         } else {
           final saved = await FilePicker.saveFile(
-              fileName: fileName, bytes: Uint8List.fromList(bytes));
-          if (saved != null) say('پشتیبان ذخیره شد');
+            fileName: fileName,
+            bytes: Uint8List.fromList(bytes),
+          );
+          if (saved != null) {
+            say('پشتیبان ذخیره شد:\n$saved');
+          } else {
+            say('ذخیره لغو شد');
+          }
         }
       } else {
         final data = await decryptBackup(await file!.readAsBytes(), password);
         await snapshot.restore(data, overwrite: overwrite);
         say('بازیابی انجام شد');
       }
-    } catch (e) {
-      say('ناموفق: رمز یا فایل را بررسی کنید ($e)');
+    } catch (e, st) {
+      debugPrint('backup failed: $e\n$st');
+      say('ناموفق: $e');
     }
   }
 

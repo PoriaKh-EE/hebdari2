@@ -43,7 +43,7 @@ class _SettleState extends ConsumerState<_Settle> {
   bool? direction; // null = debt deposits, credit withdraws
   var busy = false;
 
-  bool _deposit(LedgerEntry e) => direction ?? e.type == TxType.debt;
+  bool _deposit(LedgerEntry e) => direction ?? e.type == TxType.credit;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +104,7 @@ class _SettleState extends ConsumerState<_Settle> {
         ),
       ],
       if (accountId != null && !single)
-        const Text('بدهی‌ها واریز و بستانکاری‌ها برداشت می‌شوند.'),
+        const Text('بدهی‌ها برداشت و بستانکاری‌ها واریز می‌شوند.'),
       const SizedBox(height: 20),
       FilledButton(
           onPressed: busy

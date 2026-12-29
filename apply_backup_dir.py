@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Apply backup-folder feature and commit.
+Apply backup-folder feature (with safer Windows write) and commit.
 Run from project root (where pubspec.yaml is).
 
   python apply_backup_dir.py
@@ -56,6 +56,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -107,21 +108,38 @@ class DataTile extends ConsumerWidget {
             forceDialog ? null : ref.read(backupDirProvider);
 
         if (preferredDir != null && preferredDir.isNotEmpty) {
+          final dir = Directory(preferredDir);
+          if (!await dir.exists()) {
+            await dir.create(recursive: true);
+          }
           final path = p.join(preferredDir, fileName);
-          await File(path).writeAsBytes(bytes);
-          say('پشتیبان ذخیره شد:\n$path');
+          final out = File(path);
+          await out.writeAsBytes(bytes, flush: true);
+
+          if (await out.exists()) {
+            say('پشتیبان ذخیره شد:\n$path');
+          } else {
+            say('فایل نوشته نشد: $path');
+          }
         } else {
           final saved = await FilePicker.saveFile(
-              fileName: fileName, bytes: Uint8List.fromList(bytes));
-          if (saved != null) say('پشتیبان ذخیره شد');
+            fileName: fileName,
+            bytes: Uint8List.fromList(bytes),
+          );
+          if (saved != null) {
+            say('پشتیبان ذخیره شد:\n$saved');
+          } else {
+            say('ذخیره لغو شد');
+          }
         }
       } else {
         final data = await decryptBackup(await file!.readAsBytes(), password);
         await snapshot.restore(data, overwrite: overwrite);
         say('بازیابی انجام شد');
       }
-    } catch (e) {
-      say('ناموفق: رمز یا فایل را بررسی کنید ($e)');
+    } catch (e, st) {
+      debugPrint('backup failed: $e\n$st');
+      say('ناموفق: $e');
     }
   }
 
@@ -140,8 +158,8 @@ class DataTile extends ConsumerWidget {
             icon: const Icon(Icons.folder_open),
             tooltip: 'انتخاب پوشه',
             onPressed: () async {
-              final selected = await FilePicker.platform.getDirectoryPath(
-                dialogTitle: 'پوشه ذخیره پشتیبان',
+              final selected = await getDirectoryPath(
+                confirmButtonText: 'انتخاب',
               );
               if (selected != null) {
                 await ref.read(backupDirProvider.notifier).set(selected);
@@ -165,7 +183,8 @@ class DataTile extends ConsumerWidget {
             title: const Text('تهیه پشتیبان'),
             subtitle: const Text('نگه‌داشتن = انتخاب مسیر دستی'),
             onTap: () => _run(context, ref, null),
-            onLongPress: () => _run(context, ref, null, forceDialog: true)),
+            onLongPress: () =>
+                _run(context, ref, null, forceDialog: true)),
         ListTile(
             leading: const Icon(Icons.merge),
             title: const Text('بازیابی: ترکیب'),
@@ -189,13 +208,11 @@ def write_file(path: Path, content: str):
     print(f"  wrote {path.relative_to(ROOT)}")
 
 def ensure_path_dependency():
-    """Add path package if missing from pubspec.yaml."""
     pubspec = ROOT / "pubspec.yaml"
     text = pubspec.read_text(encoding="utf-8")
     if re.search(r"^\s*path\s*:", text, re.M):
         print("  path package already in pubspec.yaml")
         return
-    # Insert under dependencies:
     m = re.search(r"(^dependencies:\s*\n)", text, re.M)
     if not m:
         die("Could not find dependencies: in pubspec.yaml")
@@ -215,7 +232,7 @@ def git_commit():
     ]
     existing = [f for f in files if (ROOT / f).exists()]
     subprocess.run(["git", "add", *existing], check=True, cwd=ROOT)
-    msg = "feat: preferred backup folder + auto-save when set"
+    msg = "fix: safer backup write when preferred folder is set"
     result = subprocess.run(
         ["git", "commit", "-m", msg],
         cwd=ROOT,
@@ -234,7 +251,7 @@ def git_commit():
 
 def main():
     ensure_project()
-    print("Applying backup-folder feature...")
+    print("Applying backup-folder feature (safe write)...")
 
     write_file(ROOT / "lib/core/backup_dir.dart", BACKUP_DIR_DART)
     write_file(ROOT / "lib/presentation/settings/data_tile.dart", DATA_TILE_DART)
@@ -248,6 +265,7 @@ def main():
     print("  flutter pub get")
     print("  flutter analyze")
     print("  flutter run -d windows")
+    print("Then fully restart the app (not hot reload).")
 
 if __name__ == "__main__":
     main()

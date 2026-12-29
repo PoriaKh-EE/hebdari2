@@ -4,7 +4,7 @@ import 'package:excel/excel.dart';
 import '../../core/money.dart';
 import '../../domain/models.dart';
 
-const _headers = ['تاریخ', 'نام', 'نوع', 'مبلغ', 'ارز', 'توضیحات', 'تسویه', 'تاریخ تسویه', 'توضیح تسویه'];
+const _headers = ['تاریخ سررسید', 'نام', 'نوع', 'مبلغ', 'ارز', 'توضیحات', 'تسویه', 'تاریخ تسویه', 'توضیح تسویه'];
 
 List<Object> _cells(ReportRow r, Units units) => [
       r.entry.date,

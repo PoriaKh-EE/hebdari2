@@ -109,9 +109,12 @@ class BankScreen extends ConsumerWidget {
               contentPadding: const EdgeInsets.all(16),
               leading: CircleAvatar(child: Icon(_icons[account.kind])),
               title: Text(account.name),
-              subtitle: Text(account.kind.label),
-              trailing: Text(units.format(account.kind.currency, balance),
-                  style: Theme.of(context).textTheme.titleLarge),
+              subtitle: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(units.format(account.kind.currency, balance),
+                      maxLines: 1,
+                      style: Theme.of(context).textTheme.headlineSmall)),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => BankDetail(account))),
             ),
@@ -248,6 +251,7 @@ class _BankDetailState extends ConsumerState<BankDetail> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useRootNavigator: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (ctx) => Padding(
@@ -328,12 +332,34 @@ class _BankDetailState extends ConsumerState<BankDetail> {
       m.amount > 0 ? deposits += m.amount : withdrawals -= m.amount;
     }
 
-    Widget action(IconData icon, String label, VoidCallback onTap) =>
-        Column(mainAxisSize: MainAxisSize.min, children: [
-          IconButton.filledTonal(
-              iconSize: 26, onPressed: onTap, icon: Icon(icon)),
-          Text(label),
-        ]);
+    Widget action(IconData icon, String label, VoidCallback onTap) => Expanded(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            IconButton.filledTonal(
+                iconSize: 26, onPressed: onTap, icon: Icon(icon)),
+            const SizedBox(height: 4),
+            SizedBox(
+                height: 20,
+                child: FittedBox(
+                    fit: BoxFit.scaleDown, child: Text(label, maxLines: 1))),
+          ]),
+        );
+
+    void showInfo() => showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('خلاصه حساب'),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                  leading: Icon(Icons.south_west, color: colors.credit),
+                  title: const Text('جمع واریزها'),
+                  subtitle: Text(units.format(currency, deposits))),
+              ListTile(
+                  leading: Icon(Icons.north_east, color: colors.debt),
+                  title: const Text('جمع برداشت‌ها'),
+                  subtitle: Text(units.format(currency, withdrawals))),
+            ]),
+          ),
+        );
 
     // Balance after each entry, newest first.
     var running = balance;
@@ -382,6 +408,10 @@ class _BankDetailState extends ConsumerState<BankDetail> {
     return GlassScaffold(
       appBar: AppBar(title: Text(name), actions: [
         IconButton(
+            tooltip: 'خلاصه حساب',
+            icon: const Icon(Icons.info_outline),
+            onPressed: showInfo),
+        IconButton(
             icon: const Icon(Icons.edit_outlined), onPressed: _rename),
         IconButton(
             icon: const Icon(Icons.delete_outline),
@@ -400,14 +430,14 @@ class _BankDetailState extends ConsumerState<BankDetail> {
             padding: const EdgeInsets.all(24),
             child: Column(children: [
               Icon(_icons[widget.account.kind], size: 32),
+              const SizedBox(height: 8),
+              Text(name,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium),
               Text(units.format(currency, balance),
                   style: Theme.of(context).textTheme.headlineMedium),
-              Text('واریز ${units.format(currency, deposits)}',
-                  style: TextStyle(color: colors.credit)),
-              Text('برداشت ${units.format(currency, withdrawals)}',
-                  style: TextStyle(color: colors.debt)),
               const SizedBox(height: 16),
-              Wrap(spacing: 20, runSpacing: 8, children: [
+              Row(children: [
                 action(Icons.add, 'واریز', () => _move(1)),
                 action(Icons.remove, 'برداشت', () => _move(-1)),
                 action(Icons.swap_horiz, 'انتقال', _transfer),

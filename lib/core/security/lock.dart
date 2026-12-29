@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:local_auth/local_auth.dart';
 
 enum AppLockState { loading, off, locked, unlocked }
 
@@ -39,7 +38,6 @@ class Lock extends Notifier<AppLockState> {
 
   Future<void> disable() async {
     await _storage.delete(key: 'pin');
-    await _storage.delete(key: 'biometric');
     state = AppLockState.off;
   }
 
@@ -52,23 +50,6 @@ class Lock extends Notifier<AppLockState> {
 
   void lock() {
     if (state == AppLockState.unlocked) state = AppLockState.locked;
-  }
-
-  Future<bool> get biometricOn async =>
-      await _storage.read(key: 'biometric') == 'yes';
-
-  Future<void> setBiometric(bool on) =>
-      _storage.write(key: 'biometric', value: on ? 'yes' : 'no');
-
-  Future<void> unlockWithBiometric() async {
-    if (!await biometricOn) return;
-    try {
-      final ok = await LocalAuthentication()
-          .authenticate(localizedReason: 'برای ورود به حسابداری');
-      if (ok) state = AppLockState.unlocked;
-    } catch (_) {
-      // Cancelled or unavailable: the PIN still works.
-    }
   }
 }
 

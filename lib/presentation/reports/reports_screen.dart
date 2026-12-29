@@ -1,3 +1,6 @@
+import 'package:go_router/go_router.dart';
+import '../shared/entry_list.dart';
+import '../shared/date_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../shared/glass.dart';
@@ -21,15 +24,11 @@ class ReportsScreen extends ConsumerStatefulWidget {
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   String? from, to;
-  bool? settled = false; // false = open, true = settled, null = both
+  int status = 0;
+  ListSetup setup = defaultSetup;
 
   Future<void> _pick({required bool isFrom}) async {
-    final picked = await showPersianDatePicker(
-      context: context,
-      initialDate: tryParseJalali((isFrom ? from : to) ?? '') ?? Jalali.now(),
-      firstDate: Jalali(1350),
-      lastDate: Jalali(1450, 12, 29),
-    );
+    final picked = await pickJalali(context, tryParseJalali((isFrom ? from : to) ?? '') ?? Jalali.now());
     if (picked == null) return;
     final value = formatJalali(picked);
     setState(() {
@@ -63,10 +62,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   Widget build(BuildContext context) {
     final all = ref.watch(reportProvider((from: from, to: to))).value ??
         const <ReportRow>[];
-    // The same rows drive the totals, the list and the export.
     final rows = [
       for (final r in all)
-        if (settled == null || r.entry.done == settled) r
+        if (hasStatus(r.entry, status)) r
     ];
     final totals = <Currency, Balance>{};
     for (final (:entry, person: _) in rows) {
@@ -114,34 +112,22 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               onPressed: () => setState(() => from = to = null)),
         ]),
         const SizedBox(height: 16),
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(value: 0, label: Text('باز')),
-            ButtonSegment(value: 1, label: Text('تسویه‌شده')),
-            ButtonSegment(value: 2, label: Text('همه')),
-          ],
-          selected: {
-            switch (settled) { false => 0, true => 1, null => 2 }
-          },
-          onSelectionChanged: (v) =>
-              setState(() => settled = v.first == 2 ? null : v.first == 1),
-        ),
-        const SizedBox(height: 16),
+        FilterBar(
+            status: status,
+            setup: setup,
+            onStatus: (v) => setState(() => status = v),
+            onSetup: (v) => setState(() => setup = v)),
+        const SizedBox(height: 12),
         SummaryGrid(totals),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         if (rows.isEmpty)
-          const EmptyState(Icons.bar_chart, 'تراکنشی در این بازه نیست')
-        else ...[
-          Text('تراکنش‌ها', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 12),
-          for (final (:entry, :person) in rows)
-            EntryCard(
-                title: person.name,
-                entry: entry,
-                onTap: entry.done
-                    ? () => showSettlement(context, entry)
-                    : null),
-        ],
+          const EmptyState(Icons.insights, 'تراکنشی در این بازه نیست'),
+        ...arrange(context, rows, setup, (r) => EntryCard(
+            title: r.person.name,
+            entry: r.entry,
+            onTap: () => r.entry.done
+                ? showSettlement(context, r.entry)
+                : context.go('/people/${r.person.id}'))),
       ]),
     );
   }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:local_auth/local_auth.dart';
 import '../../core/security/lock.dart';
 import '../../core/utils/text.dart';
 
@@ -11,28 +10,6 @@ class SecurityTile extends ConsumerStatefulWidget {
 }
 
 class _SecurityTileState extends ConsumerState<SecurityTile> {
-  bool supported = false, biometric = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    var can = false;
-    try {
-      can = await LocalAuthentication().isDeviceSupported();
-    } catch (_) {} // no plugin on Linux
-    final on = await ref.read(lockProvider.notifier).biometricOn;
-    if (mounted) {
-      setState(() {
-        supported = can;
-        biometric = on;
-      });
-    }
-  }
-
   Future<void> _newPin() async {
     var first = '', second = '';
     Widget field(String label, ValueChanged<String> onChanged) => TextField(
@@ -75,24 +52,8 @@ class _SecurityTileState extends ConsumerState<SecurityTile> {
         SwitchListTile(
           title: const Text('قفل برنامه با رمز'),
           value: enabled,
-          onChanged: (on) async {
-            if (on) {
-              await _newPin();
-            } else {
-              await lock.disable();
-              setState(() => biometric = false);
-            }
-          },
+          onChanged: (on) async => on ? _newPin() : lock.disable(),
         ),
-        if (enabled && supported)
-          SwitchListTile(
-            title: const Text('ورود بیومتریک'),
-            value: biometric,
-            onChanged: (on) async {
-              await lock.setBiometric(on);
-              setState(() => biometric = on);
-            },
-          ),
       ]),
     );
   }

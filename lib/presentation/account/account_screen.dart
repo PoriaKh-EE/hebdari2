@@ -1,9 +1,11 @@
+import '../../core/money.dart';
+import '../../domain/enums.dart';
+import '../shared/entry_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../shared/glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/utils/jalali_utils.dart';
 import '../../domain/models.dart';
 import '../persons/people_screen.dart';
 import '../providers/providers.dart';
@@ -26,39 +28,6 @@ Future<bool> _confirm(BuildContext context, String message,
     ) ??
     false;
 
-const _monthNames = [
-  '',
-  'فروردین',
-  'اردیبهشت',
-  'خرداد',
-  'تیر',
-  'مرداد',
-  'شهریور',
-  'مهر',
-  'آبان',
-  'آذر',
-  'دی',
-  'بهمن',
-  'اسفند',
-];
-
-/// Group key YYYY/MM and a Persian label like «دی ۱۴۰۴».
-(String key, String label) _monthMeta(String date) {
-  final parts = date.split('/');
-  if (parts.length < 2) return (date, faDigits(date));
-  final y = parts[0];
-  final m = int.tryParse(parts[1]) ?? 0;
-  final name = (m >= 1 && m <= 12) ? _monthNames[m] : parts[1];
-  return ('$y/${parts[1].padLeft(2, '0')}', '${faDigits(name)} ${faDigits(y)}');
-}
-
-/// Due / overdue: open entry whose date is today or earlier (not future rent).
-bool _isDue(LedgerEntry e) =>
-    !e.done && !e.upcoming && e.date.compareTo(todayJalali()) <= 0;
-
-bool _isOverdue(LedgerEntry e) =>
-    !e.done && !e.upcoming && e.date.compareTo(todayJalali()) < 0;
-
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen(this.personId, {super.key});
   final int personId;
@@ -67,7 +36,9 @@ class AccountScreen extends ConsumerStatefulWidget {
 }
 
 class _AccountScreenState extends ConsumerState<AccountScreen> {
-  bool showDone = false;
+  int status = 0;
+  ListSetup setup = defaultSetup;
+  Currency? currency; // null = all
 
   @override
   Widget build(BuildContext context) {
@@ -87,22 +58,22 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             .value ??
         const {};
     final repo = ref.read(ledgerRepositoryProvider);
-    final open = entries.where((e) => !e.done).toList();
-    final shown = showDone ? entries.where((e) => e.done).toList() : open;
+    final due = [
+      for (final e in entries)
+        if (!e.done &&
+            !e.upcoming &&
+            (currency == null || e.currency == currency))
+          e
+    ];
+    final rows = <ReportRow>[
+      for (final e in entries)
+        if (hasStatus(e, status) &&
+            (currency == null || e.currency == currency))
+          (entry: e, person: person)
+    ];
     void openForm([LedgerEntry? entry]) =>
         Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => EntryForm(personId: personId, entry: entry)));
-
-    // Newest months first; within month keep list order (usually newest first).
-    final grouped = <String, List<LedgerEntry>>{};
-    final labels = <String, String>{};
-    for (final e in shown) {
-      final (key, label) = _monthMeta(e.date);
-      (grouped[key] ??= []).add(e);
-      labels[key] = label;
-    }
-    final monthKeys = grouped.keys.toList()
-      ..sort((a, b) => b.compareTo(a));
 
     return GlassScaffold(
       appBar: AppBar(title: Text(person.name), actions: [
@@ -139,82 +110,64 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           icon: const Icon(Icons.add),
           label: const Text('تراکنش جدید')),
       body: PageBody(children: [
-        SummaryGrid(totals.cast()),
-        const SizedBox(height: 16),
-        SegmentedButton<bool>(
-          segments: [
-            ButtonSegment(
-                value: false, label: Text('باز (${money(open.length)})')),
-            ButtonSegment(
-                value: true,
-                label: Text(
-                    'تسویه‌شده (${money(entries.length - open.length)})')),
-          ],
-          selected: {showDone},
-          onSelectionChanged: (v) => setState(() => showDone = v.first),
-        ),
+        Wrap(spacing: 8, children: [
+          for (final c in <Currency?>[null, ...Currency.values])
+            ChoiceChip(
+                label: Text(c == null
+                    ? 'همه ارزها'
+                    : ref.watch(unitsProvider).name(c)),
+                selected: currency == c,
+                onSelected: (_) => setState(() => currency = c)),
+        ]),
         const SizedBox(height: 12),
-        if (!showDone && open.where((e) => !e.upcoming).length > 1)
-          OutlinedButton.icon(
+        SummaryGrid({
+          for (final MapEntry(:key, :value) in totals.cast<Currency, Balance>().entries)
+            if (currency == null || key == currency) key: value
+        }),
+        const SizedBox(height: 12),
+        FilterBar(
+            status: status,
+            setup: setup,
+            onStatus: (v) => setState(() => status = v),
+            onSetup: (v) => setState(() => setup = v)),
+        if (status < 2 && due.length > 1)
+          TextButton.icon(
               icon: const Icon(Icons.done_all),
               label: const Text('تسویه همه'),
-              onPressed: () => showSettle(
-                  context, open.where((e) => !e.upcoming).toList())),
+              onPressed: () => showSettle(context, due)),
         const SizedBox(height: 8),
-        if (shown.isEmpty)
-          EmptyState(Icons.check_circle_outline,
-              showDone ? 'هنوز چیزی تسویه نشده' : 'حساب باز ندارد'),
-        for (final key in monthKeys) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-            child: Row(
-              children: [
-                Icon(Icons.calendar_month_outlined,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  labels[key]!,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '(${faDigits('${grouped[key]!.length}')})',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+        if (rows.isEmpty)
+          const EmptyState(Icons.receipt_long, 'موردی نیست'),
+        ...arrange(context, rows, setup, (r) {
+          final e = r.entry;
+          return EntryCard(
+            title: e.description.isEmpty ? e.type.dbValue : e.description,
+            entry: e,
+            onTap: () => e.done ? showSettlement(context, e) : openForm(e),
+            action: e.done
+                ? null
+                : IconButton.filledTonal(
+                    tooltip: 'تسویه',
+                    icon: const Icon(Icons.check),
+                    onPressed: () => showSettle(context, [e])),
+            menu: PopupMenuButton<bool>(
+              onSelected: (open) async {
+                if (open) {
+                  e.done ? showSettlement(context, e) : openForm(e);
+                } else if (await _confirm(context, 'تراکنش حذف شود؟')) {
+                  await ref.read(settlementProvider).reopen(e);
+                  await repo.delete(e.id);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                    value: true,
+                    child: Text(e.done ? 'جزئیات تسویه' : 'ویرایش')),
+                const PopupMenuItem(value: false, child: Text('حذف')),
               ],
             ),
-          ),
-          for (final e in grouped[key]!) ...[
-            EntryCard(
-              title: e.type.dbValue,
-              entry: e,
-              due: _isDue(e),
-              overdue: _isOverdue(e),
-              onTap: () => e.done ? showSettlement(context, e) : openForm(e),
-              menu: IconButton(
-                  tooltip: 'حذف',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () async {
-                    if (await _confirm(context, 'تراکنش حذف شود؟')) {
-                      await ref.read(settlementProvider).reopen(e);
-                      await repo.delete(e.id);
-                    }
-                  }),
-            ),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                  icon: Icon(e.done ? Icons.info_outline : Icons.check),
-                  label: Text(e.done ? 'جزئیات تسویه' : 'تسویه'),
-                  onPressed: () => e.done
-                      ? showSettlement(context, e)
-                      : showSettle(context, [e])),
-            ),
-          ],
-        ],
+          );
+        }),
       ]),
     );
   }

@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../rent/rent_screen.dart';
 import 'glass.dart';
 
+const _barHeight = 56.0;
+
 const _items = [
   (Icons.space_dashboard_outlined, Icons.space_dashboard, 'داشبورد'),
   (Icons.people_alt_outlined, Icons.people_alt, 'اشخاص'),
@@ -24,7 +26,9 @@ class AdaptiveShell extends ConsumerWidget {
     Widget badge(IconData i, String label) => label == 'اجاره' && due > 0
         ? Badge.count(count: due, child: Icon(i))
         : Icon(i);
-    final wide = MediaQuery.sizeOf(context).width >= 720;
+    // A landscape phone is wide but too short for the rail.
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 720 && size.height >= 560;
     void go(int i) =>
         shell.goBranch(i, initialLocation: i == shell.currentIndex);
 
@@ -48,32 +52,82 @@ class AdaptiveShell extends ConsumerWidget {
               ),
             ),
           ),
-        Expanded(
-            child: Column(children: [
-          Expanded(child: shell),
-          if (!wide)
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: Glass(
-                  child: NavigationBar(
-                    selectedIndex: shell.currentIndex,
-                    onDestinationSelected: go,
-                    destinations: [
-                      for (final (icon, active, label) in _items)
-                        NavigationDestination(
-                            icon: badge(icon, label),
-                            selectedIcon: Icon(active),
-                            label: label),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ])),
+        Expanded(child: wide ? shell : _floating(context, badge, go)),
       ]),
     );
+  }
+
+  /// Content scrolls behind a slim glass bar.
+  Widget _floating(BuildContext context,
+      Widget Function(IconData, String) badge, void Function(int) go) {
+    final media = MediaQuery.of(context);
+    final keyboard = media.viewInsets.bottom > 0;
+    final gap = media.viewPadding.bottom + 10;
+    final reserved = keyboard ? 0.0 : gap + _barHeight;
+    final scheme = Theme.of(context).colorScheme;
+
+    return Stack(children: [
+      // Tells pages and their buttons to stay clear of the bar.
+      Positioned.fill(
+        child: MediaQuery(
+          data: media.copyWith(
+              padding: media.padding.copyWith(bottom: reserved),
+              viewPadding: media.viewPadding.copyWith(bottom: reserved)),
+          child: shell,
+        ),
+      ),
+      if (!keyboard)
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: gap,
+          height: _barHeight,
+          child: Center(
+           child: SizedBox(
+            width: 520,
+            child: Glass(
+            child: Row(children: [
+              for (final (i, (icon, active, label)) in _items.indexed)
+                Expanded(
+                  child: Tooltip(
+                    message: label,
+                    child: InkResponse(
+                      onTap: () => go(i),
+                      child: Semantics(
+                        selected: i == shell.currentIndex,
+                        label: label,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          margin: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: i == shell.currentIndex
+                                ? scheme.primaryContainer
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Center(
+                            child: IconTheme.merge(
+                              data: IconThemeData(
+                                  size: 22,
+                                  color: i == shell.currentIndex
+                                      ? scheme.onPrimaryContainer
+                                      : scheme.onSurfaceVariant),
+                              child: badge(
+                                  i == shell.currentIndex ? active : icon,
+                                  label),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+           ),
+          ),
+        ),
+    ]);
   }
 }
 

@@ -56,11 +56,22 @@ class PeopleScreen extends ConsumerStatefulWidget {
 
 class _PeopleScreenState extends ConsumerState<PeopleScreen> {
   String query = '';
+  bool onlyOpen = false;
 
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(activeProfileProvider);
     final people = ref.watch(personsProvider(query)).value ?? const <Person>[];
+    final rows = ref.watch(reportProvider((from: null, to: null))).value ??
+        const <ReportRow>[];
+    final open = {
+      for (final r in rows)
+        if (!r.entry.done) r.person.id
+    };
+    final shown = [
+      for (final p in people)
+        if (!onlyOpen || open.contains(p.id)) p
+    ];
     return GlassScaffold(
       appBar: AppBar(title: const Text('اشخاص')),
       floatingActionButton: profile == null
@@ -76,10 +87,18 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
               prefixIcon: Icon(Icons.search), hintText: 'جستجوی نام یا تلفن'),
           onChanged: (v) => setState(() => query = v),
         ),
-        const SizedBox(height: 16),
-        if (people.isEmpty)
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [
+          for (final (value, label) in [(false, 'همه'), (true, 'حساب باز')])
+            ChoiceChip(
+                label: Text(label),
+                selected: onlyOpen == value,
+                onSelected: (_) => setState(() => onlyOpen = value)),
+        ]),
+        const SizedBox(height: 12),
+        if (shown.isEmpty)
           const EmptyState(Icons.people_outline, 'کسی پیدا نشد'),
-        for (final p in people)
+        for (final p in shown)
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(

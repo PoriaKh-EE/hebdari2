@@ -1,4 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
+import 'package:persian_datetime_picker/persian_datetime_picker.dart';
+import '../../core/utils/jalali_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -23,7 +25,8 @@ class PageBody extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
           child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
+              padding: EdgeInsets.fromLTRB(
+                  16, 8, 16, 88 + MediaQuery.paddingOf(context).bottom),
               children: children),
         ),
       );
@@ -71,14 +74,32 @@ class _SummaryCard extends ConsumerWidget {
           ]),
         );
 
+    Widget legend(String label, double value, Color color) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(children: [
+            CircleAvatar(radius: 5, backgroundColor: color),
+            const SizedBox(width: 6),
+            Text(label, style: text.bodyMedium),
+            const SizedBox(width: 6),
+            Expanded(
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(units.amount(currency, value),
+                      maxLines: 1,
+                      style: text.titleMedium?.copyWith(color: color))),
+            ),
+          ]),
+        );
+
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         child: Row(children: [
           SizedBox.square(
-            dimension: 96,
+            dimension: 88,
             child: PieChart(PieChartData(
-              centerSpaceRadius: 34,
+              centerSpaceRadius: 30,
               sectionsSpace: 3,
               startDegreeOffset: -90,
               sections: [
@@ -95,24 +116,18 @@ class _SummaryCard extends ConsumerWidget {
               ],
             )),
           ),
-          const SizedBox(width: 24),
+          const SizedBox(width: 16),
           Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(
-                    switch (currency) {
-                      Currency.toman => Icons.payments_outlined,
-                      Currency.dollar => Icons.attach_money,
-                      Currency.gold => Icons.diamond_outlined,
-                    },
-                    size: 18),
-                const SizedBox(width: 6),
-                Text('خالص ${units.name(currency)}', style: text.labelLarge),
-              ]),
-              Text('${units.amount(currency, net.abs())} ${net < 0 ? 'بدهی' : 'بستانکاری'}',
-                  style: text.headlineSmall?.copyWith(
-                      color: netColor, fontWeight: FontWeight.bold)),
+              Text('خالص ${units.name(currency)}', style: text.labelLarge),
+              FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                      '${units.amount(currency, net.abs())} ${net < 0 ? 'بدهی' : 'بستانکاری'}',
+                      maxLines: 1,
+                      style: text.headlineSmall?.copyWith(
+                          color: netColor, fontWeight: FontWeight.bold))),
               legend('بدهی', balance.debt, colors.debt),
               legend('بستانکاری', balance.credit, colors.credit),
             ]),
@@ -130,92 +145,97 @@ class EntryCard extends ConsumerWidget {
       required this.entry,
       this.onTap,
       this.menu,
-      this.due = false,
-      this.overdue = false});
-  final VoidCallback? onTap;
-  final Widget? menu;
+      this.action});
   final String title;
   final LedgerEntry entry;
-  final bool due;
-  final bool overdue;
+  final VoidCallback? onTap;
+  final Widget? menu, action;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final units = ref.watch(unitsProvider);
     final colors = Theme.of(context).extension<LedgerColors>()!;
     final scheme = Theme.of(context).colorScheme;
-    final debt = entry.type == TxType.debt;
-    final color = debt ? colors.debt : colors.credit;
-    final highlight = overdue
-        ? scheme.errorContainer
-        : due
-            ? scheme.tertiaryContainer
-            : null;
-    final borderColor = overdue
-        ? scheme.error
-        : due
-            ? scheme.tertiary
-            : null;
-    final badge = overdue
-        ? 'معوق'
-        : due
-            ? 'سررسید'
-            : null;
+    final text = Theme.of(context).textTheme;
+    final color = entry.type == TxType.debt ? colors.debt : colors.credit;
+    final due = tryParseJalali(entry.date);
+    final days =
+        due == null ? 0 : due.julianDayNumber - Jalali.now().julianDayNumber;
+    final late = !entry.done && days < 0;
+    final status = entry.done
+        ? 'تسویه ${faDigits(entry.settledDate ?? '')}'
+        : late
+            ? '${money(-days)} روز معوق'
+            : days == 0
+                ? 'سررسید امروز'
+                : '${money(days)} روز مانده';
+
+    final described = entry.description.isNotEmpty;
+    // In RTL the last children of the row sit on the left.
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      color: highlight,
-      shape: borderColor == null
-          ? null
-          : RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: borderColor, width: 1.2),
-            ),
-      child: ListTile(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: onTap,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        leading: CircleAvatar(
-          backgroundColor: color.withValues(alpha: 0.12),
-          child: Icon(debt ? Icons.north_east : Icons.south_west, color: color),
+        child: Container(
+          decoration: BoxDecoration(
+              border: BorderDirectional(
+                  start: BorderSide(color: color, width: 4))),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
+          child: Row(children: [
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleSmall),
+                    const SizedBox(height: 4),
+                    Text(status,
+                        style: text.bodySmall?.copyWith(
+                            color: late ? scheme.error : null,
+                            fontWeight: late ? FontWeight.bold : null)),
+                    Text(
+                        [
+                          faDigits(entry.date),
+                          if (described && title != entry.description)
+                            entry.description,
+                        ].join(' • '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodySmall),
+                  ]),
+            ),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child:
+                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text.rich(
+                        TextSpan(
+                            text: units.amount(entry.currency, entry.amount),
+                            children: [
+                              TextSpan(
+                                  text: ' ${units.name(entry.currency)}',
+                                  style: text.labelMedium
+                                      ?.copyWith(color: color)),
+                            ]),
+                        maxLines: 1,
+                        style: text.titleLarge?.copyWith(
+                            color: color, fontWeight: FontWeight.bold))),
+                Text(entry.type.dbValue,
+                    style: text.labelSmall?.copyWith(color: color)),
+              ]),
+            ),
+            if (action != null || menu != null) ...[
+              const SizedBox(width: 4),
+              Column(mainAxisSize: MainAxisSize.min, children: [?action, ?menu]),
+            ],
+          ]),
         ),
-        title: Row(
-          children: [
-            Expanded(child: Text(title)),
-            if (badge != null)
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: (overdue ? scheme.error : scheme.tertiary)
-                      .withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  badge,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: overdue ? scheme.error : scheme.tertiary,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        subtitle: Text([
-          faDigits(entry.date),
-          if (entry.description.isNotEmpty) entry.description,
-          if (entry.done)
-            'تسویه‌شده ${faDigits(entry.settledDate ?? '')}',
-        ].join('  •  ')),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(units.format(entry.currency, entry.amount),
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.bold,
-                  decoration:
-                      entry.done ? TextDecoration.lineThrough : null)),
-          ?menu,
-        ]),
       ),
     );
   }

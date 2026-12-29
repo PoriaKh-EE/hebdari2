@@ -82,12 +82,6 @@ class _PinPadState extends ConsumerState<_PinPad> {
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
-    ref.read(lockProvider.notifier).unlockWithBiometric();
-  }
-
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final char = toLatinDigits(event.character ?? '');
@@ -150,10 +144,6 @@ class _PinPadState extends ConsumerState<_PinPad> {
                   ]),
                 ]),
               ),
-              TextButton(
-                  onPressed: () =>
-                      ref.read(lockProvider.notifier).unlockWithBiometric(),
-                  child: const Text('ورود با اثر انگشت / چهره')),
             ]),
           ),
         ),

@@ -1,3 +1,5 @@
+import '../shared/entry_list.dart';
+import '../shared/date_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -98,11 +100,7 @@ Future<void> addRent(BuildContext context, WidgetRef ref,
               icon: const Icon(Icons.event),
               label: Text('اولین سررسید: ${faDigits(first)}'),
               onPressed: () async {
-                final d = await showPersianDatePicker(
-                    context: c,
-                    initialDate: tryParseJalali(first)!,
-                    firstDate: Jalali(1350),
-                    lastDate: Jalali(1450, 12, 29));
+                final d = await pickJalali(c, tryParseJalali(first)!);
                 if (d != null) setState(() => first = formatJalali(d));
               }),
         ]),
@@ -138,39 +136,24 @@ Future<void> addRent(BuildContext context, WidgetRef ref,
   }
 }
 
-class RentScreen extends ConsumerWidget {
+class RentScreen extends ConsumerStatefulWidget {
   const RentScreen({super.key});
+  @override
+  ConsumerState<RentScreen> createState() => _RentScreenState();
+}
+
+class _RentScreenState extends ConsumerState<RentScreen> {
+  int status = 0;
+  ListSetup setup = defaultSetup;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final open = ref.watch(openRentProvider);
-    final today = todayJalali();
-    final late = open.where((r) => r.entry.date.compareTo(today) < 0).toList();
-    final next = open.where((r) => r.entry.date.compareTo(today) >= 0).toList();
-
-    List<Widget> section(String title, List<ReportRow> rows) => [
-          if (rows.isNotEmpty) ...[
-            Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text('$title (${money(rows.length)})',
-                    style: Theme.of(context).textTheme.titleMedium)),
-            for (final (:entry, :person) in rows) ...[
-              EntryCard(
-                  title: person.name,
-                  entry: entry,
-                  onTap: () => context.go('/people/${person.id}')),
-              Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: TextButton.icon(
-                      icon: const Icon(Icons.check),
-                      label: Text(entry.type == TxType.debt
-                          ? 'دریافت شد'
-                          : 'پرداخت شد'),
-                      onPressed: () => showSettle(context, [entry]))),
-            ],
-          ],
-        ];
-
+  Widget build(BuildContext context) {
+    final all = ref.watch(reportProvider((from: null, to: null))).value ??
+        const <ReportRow>[];
+    final rows = [
+      for (final r in all)
+        if (r.entry.rentId != null && hasStatus(r.entry, status)) r
+    ];
     return GlassScaffold(
       appBar: AppBar(title: const Text('مدیریت اجاره')),
       floatingActionButton: FloatingActionButton.extended(
@@ -179,10 +162,27 @@ class RentScreen extends ConsumerWidget {
           icon: const Icon(Icons.add_home_work_outlined),
           label: const Text('قرارداد جدید')),
       body: PageBody(children: [
-        if (open.isEmpty)
-          const EmptyState(Icons.home_work_outlined, 'اجاره بازی وجود ندارد'),
-        ...section('معوق', late),
-        ...section('پیش رو', next),
+        FilterBar(
+            status: status,
+            setup: setup,
+            onStatus: (v) => setState(() => status = v),
+            onSetup: (v) => setState(() => setup = v)),
+        const SizedBox(height: 8),
+        if (rows.isEmpty)
+          const EmptyState(Icons.home_work_outlined, 'موردی نیست'),
+        ...arrange(context, rows, setup, (r) => EntryCard(
+              title: r.person.name,
+              entry: r.entry,
+              onTap: () => context.go('/people/${r.person.id}'),
+              action: r.entry.done
+                  ? null
+                  : IconButton.filledTonal(
+                      tooltip: r.entry.type == TxType.debt
+                          ? 'دریافت شد'
+                          : 'پرداخت شد',
+                      icon: const Icon(Icons.check),
+                      onPressed: () => showSettle(context, [r.entry])),
+            )),
       ]),
     );
   }

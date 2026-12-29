@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
-import '../shared/balances.dart';
 import '../persons/people_screen.dart';
 import '../bank/bank_screen.dart';
 import '../account/entry_form.dart';
 import '../../domain/models.dart';
-import '../../domain/enums.dart';
 import '../../core/utils/jalali_utils.dart';
 import '../../core/money.dart';
 import 'package:go_router/go_router.dart';
@@ -50,6 +48,7 @@ class DashboardScreen extends ConsumerWidget {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+    useRootNavigator: true,
       useSafeArea: true,
       builder: (sheet) => StatefulBuilder(
         builder: (_, setState) => Consumer(builder: (_, ref, _) {
@@ -91,27 +90,33 @@ class DashboardScreen extends ConsumerWidget {
     final accounts = ref.watch(bankAccountsProvider).value ?? const [];
     final text = Theme.of(context).textTheme;
 
-    final nets = openNets(rows);
-    final people = {for (final r in rows) r.person.id: r.person};
-    final bank = <Currency, double>{};
-    for (final (account, balance) in accounts) {
-      final c = account.kind.currency;
-      bank[c] = (bank[c] ?? 0) + balance;
-    }
-
-    Widget quick(IconData icon, String label, VoidCallback onTap) => SizedBox(
-          width: 100,
-          child: Glass(
-            radius: 20,
-            child: InkWell(
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Column(children: [
-                  Icon(icon, color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(height: 8),
-                  Text(label, textAlign: TextAlign.center),
-                ]),
+    final dueList = [
+      for (final r in rows)
+        if (!r.entry.done) r
+    ]..sort((a, b) => a.entry.date.compareTo(b.entry.date));
+    // Grouped by currency, largest balance first.
+    final banks = [...accounts]..sort((a, b) {
+        final kind = a.$1.kind.index.compareTo(b.$1.kind.index);
+        return kind != 0 ? kind : b.$2.compareTo(a.$2);
+      });
+    Widget quick(IconData icon, String label, VoidCallback onTap) => Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Glass(
+              radius: 20,
+              child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+                  child: Column(children: [
+                    Icon(icon, color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(height: 8),
+                    FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(label, maxLines: 1)),
+                  ]),
+                ),
               ),
             ),
           ),
@@ -151,7 +156,7 @@ class DashboardScreen extends ConsumerWidget {
       body: PageBody(children: [
         Text('امروز ${faDigits(todayJalali())}', style: text.bodyMedium),
         const SizedBox(height: 12),
-        Wrap(spacing: 10, runSpacing: 10, children: [
+        Row(children: [
           quick(Icons.add_card, 'تراکنش', () => _quickEntry(context, ref)),
           if (active != null)
             quick(Icons.person_add_alt, 'شخص جدید',
@@ -161,44 +166,55 @@ class DashboardScreen extends ConsumerWidget {
         ]),
         const SizedBox(height: 16),
         if (totals != null) SummaryGrid(totals.cast()),
-        if (bank.isNotEmpty) ...[
-          title('موجودی بانک‌ها'),
+        if (banks.isNotEmpty) ...[
+          title('حساب‌های بانکی'),
           Card(
             child: Column(children: [
-              for (final MapEntry(:key, :value) in bank.entries)
+              for (final (account, balance) in banks)
                 ListTile(
                     leading: const Icon(Icons.account_balance_wallet_outlined),
-                    title: Text(units.name(key)),
-                    trailing: Text(units.format(key, value),
-                        style: text.titleMedium)),
+                    title: Text(account.name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: Text(
+                        units.format(account.kind.currency, balance),
+                        style: text.titleMedium),
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => BankDetail(account)))),
             ]),
           ),
         ],
-        if (nets.isNotEmpty) ...[
-          title('حساب‌های باز'),
-          for (final MapEntry(:key, :value) in nets.entries.take(5))
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: Text(people[key]!.name),
-                subtitle: Text([
-                  for (final MapEntry(key: c, value: net) in value.entries)
-                    '${units.format(c, net.abs())} ${net < 0 ? 'بدهی' : 'بستانکاری'}'
-                ].join('  •  ')),
-                onTap: () => context.go('/people/$key'),
-              ),
-            ),
-        ],
-        if (rows.isNotEmpty) ...[
-          title('آخرین تراکنش‌ها'),
-          for (final (:entry, :person) in rows.take(5))
-            EntryCard(
-                title: person.name,
-                entry: entry,
-                onTap: () => context.go('/people/${person.id}')),
+        if (dueList.isNotEmpty) ...[
+          title('سررسیدهای پیش رو'),
+          _Upcoming(dueList),
         ],
       ]),
     );
   }
+}
+
+/// Three at a time, with a "..." button for the next three.
+class _Upcoming extends StatefulWidget {
+  const _Upcoming(this.rows);
+  final List<ReportRow> rows;
+  @override
+  State<_Upcoming> createState() => _UpcomingState();
+}
+
+class _UpcomingState extends State<_Upcoming> {
+  int count = 3;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        for (final (:entry, :person) in widget.rows.take(count))
+          EntryCard(
+              title: person.name,
+              entry: entry,
+              onTap: () => context.go('/people/${person.id}')),
+        if (count < widget.rows.length)
+          IconButton.filledTonal(
+              tooltip: 'نمایش بیشتر',
+              icon: const Icon(Icons.more_horiz),
+              onPressed: () => setState(() => count += 3)),
+      ]);
 }

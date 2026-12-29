@@ -1,6 +1,6 @@
+import '../shared/date_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:persian_datetime_picker/persian_datetime_picker.dart';
 import '../../core/money.dart';
 import '../../core/utils/jalali_utils.dart';
 import '../../data/db/database_provider.dart';
@@ -17,6 +17,7 @@ final settlementProvider =
 void _sheet(BuildContext context, Widget child) => showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useRootNavigator: true,
     useSafeArea: true,
     showDragHandle: true,
     builder: (c) => Padding(
@@ -68,11 +69,7 @@ class _SettleState extends ConsumerState<_Settle> {
           icon: const Icon(Icons.calendar_month),
           label: Text('تاریخ تسویه: ${faDigits(date)}'),
           onPressed: () async {
-            final picked = await showPersianDatePicker(
-                context: context,
-                initialDate: tryParseJalali(date)!,
-                firstDate: Jalali(1350),
-                lastDate: Jalali(1450, 12, 29));
+            final picked = await pickJalali(context, tryParseJalali(date)!);
             if (picked != null) setState(() => date = formatJalali(picked));
           }),
       const SizedBox(height: 12),

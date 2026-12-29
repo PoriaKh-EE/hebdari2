@@ -1,3 +1,4 @@
+import '../shared/date_picker.dart';
 import 'package:flutter/material.dart';
 import '../shared/glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,12 +31,7 @@ class _EntryFormState extends ConsumerState<EntryForm> {
   late var description = widget.entry?.description ?? '';
 
   Future<void> _pickDate() async {
-    final picked = await showPersianDatePicker(
-      context: context,
-      initialDate: tryParseJalali(date) ?? Jalali.now(),
-      firstDate: Jalali(1350),
-      lastDate: Jalali(1450, 12, 29),
-    );
+    final picked = await pickJalali(context, tryParseJalali(date) ?? Jalali.now());
     if (picked != null) setState(() => date = formatJalali(picked));
   }
 
@@ -121,7 +117,7 @@ class _EntryFormState extends ConsumerState<EntryForm> {
         const SizedBox(height: 16),
         ActionChip(
             avatar: const Icon(Icons.calendar_month, size: 18),
-            label: Text(faDigits(date)),
+            label: Text('تاریخ سررسید: ${faDigits(date)}'),
             onPressed: _pickDate),
         const SizedBox(height: 16),
         TextFormField(
